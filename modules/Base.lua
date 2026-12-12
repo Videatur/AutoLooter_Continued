@@ -57,6 +57,7 @@ function module:GetOptions()
                     name = L["Auctionator"],
                     desc = L["Enable Auctionator integration for price checking"],
                     order = 10,
+                    arg = { helpKey = "Auctionator option help" },
                     set = function(info, val) AutoLooter.db.profile.auctionatorIntegration = Util.GetBoolean(val) end,
                     get = function(info) return AutoLooter.db.profile.auctionatorIntegration end,
                 },

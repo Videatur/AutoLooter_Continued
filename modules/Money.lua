@@ -53,7 +53,7 @@ local function getMoneyValue(moneyText)
     local textOnly = moneyText:gsub("[0-9]", "")
     local moneyValue = moneyText:gsub("[^0-9]", "")
 
-    return (wordsValue[textOnly] or 0) * moneyValue
+    return (wordsValue[textOnly] or 0) * (tonumber(moneyValue) or 0)
 end
 
 local function extractMoneyValue(moneyString)
@@ -72,8 +72,9 @@ local function formatMoney(moneyString)
     return string_gsub(moneyString, "\n", " ")
 end
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
-    if nQuantity == 0 then
+function module.CanLoot(slot)
+    local sTitle = slot.title
+    if slot.slotType == 2 or (slot.slotType == nil and slot.quantity == 0) then
         return true, reason, formatMoney(sTitle), nil
     end
 end

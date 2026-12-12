@@ -27,18 +27,9 @@ local Util = PRIVATE_TABLE.Util
 
 -- Normalize GetItemQualityColor across versions (Retail/TWW returns a Color object via C_Item)
 local function GetQualityHexColor(rarity)
-    if C_Item and C_Item.GetItemQualityColor then
-        local color = C_Item.GetItemQualityColor(rarity)
-        if type(color) == "table" then
-            -- Retail/TWW returns a ColorMixin
-            if color.colorCode then
-                return color.colorCode -- already without leading |c
-            elseif color.GenerateHexColor then
-                -- GenerateHexColor includes alpha; returns e.g. "ffa335ee"
-                return color:GenerateHexColor()
-            end
-        end
-    end
+    local qualityColors0 = _G.ITEM_QUALITY_COLORS
+    local c0 = qualityColors0 and qualityColors0[rarity]
+    if c0 and c0.hex then return c0.hex end
     -- Legacy API: returns r,g,b,hex.  It is not exposed by every Classic client.
     local getItemQualityColor = _G.GetItemQualityColor
     if getItemQualityColor then
@@ -190,6 +181,11 @@ function Util.getId(itemLinkOrId)
     if not itemLinkOrId then return end
     if tonumber(itemLinkOrId) then return tonumber(itemLinkOrId) end
 
+    if type(itemLinkOrId) ~= "string" then return nil end
+    -- Links of other kinds (currency, spell, ...) are not item IDs.
+    local linkType = itemLinkOrId:match("|H(%a+):")
+    if linkType and linkType ~= "item" then return nil end
+
     -- 0) Robust native API when available
     local GetItemInfoInstantFunc = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
     if GetItemInfoInstantFunc then
@@ -198,13 +194,8 @@ function Util.getId(itemLinkOrId)
     end
 
     -- 1) Fast path: parse plain item:id anywhere in the string
-    local id = itemLinkOrId:match("item:(%-?%d+)")
+    local id = itemLinkOrId:match("item:(%d+)")
     if id then return tonumber(id) end
-
-    -- 2) Fallback to legacy permissive pattern (kept for compatibility)
-    local _, _, capturedId = string_match(itemLinkOrId,
-        "|?c?f?f?(%x*)|?H?([^:]*):?(%d+):?(%d*):?(%d*):?(%d*):?(%d*):?(%d*):?(%-?%d*):?(%-?%d*):?(%d*):?(%d*)|?h?%[?([^%[%]]*)%]?|?h?|?r?")
-    if capturedId then return tonumber(capturedId) end
 
     return nil
 end
@@ -266,6 +257,10 @@ function Util.ResetLootCache()
     lootInfoCache = {}
 end
 
+local missingItemInfo = false
+function Util.HasMissingItemInfo() return missingItemInfo end
+function Util.ClearMissingItemInfo() missingItemInfo = false end
+
 function Util.GetCachedItemInfo(link)
     if not link or link == "" then return end
 
@@ -276,14 +271,16 @@ function Util.GetCachedItemInfo(link)
 
     local entry = lootInfoCache[id]
     if entry and entry.info then
-        return unpack(entry.info)
+        return unpack(entry.info, 1, 17)
     end
 
     local info = { GetItemInfo(link) }
+    -- Item data not loaded yet: do not cache the empty answer.
+    if info[1] == nil then missingItemInfo = true; return end
     entry = entry or {}
     entry.info = info
     lootInfoCache[id] = entry
-    return unpack(info)
+    return unpack(info, 1, 17)
 end
 
 function Util.GetCachedItemInfoInstant(link)
@@ -296,12 +293,39 @@ function Util.GetCachedItemInfoInstant(link)
 
     local entry = lootInfoCache[id]
     if entry and entry.instant then
-        return unpack(entry.instant)
+        return unpack(entry.instant, 1, 7)
     end
 
     local instant = { GetItemInfoInstant(link) }
+    if instant[1] == nil then return end
     entry = entry or {}
     entry.instant = instant
     lootInfoCache[id] = entry
-    return unpack(instant)
+    return unpack(instant, 1, 7)
+end
+
+-- Item data with named fields, so rules never depend on return positions.
+--   name, sellPrice, classID, subClassID, bindType   (full item info; nil until cached)
+--   type, subType, instantClassID                    (available even when uncached)
+-- Always returns a table for a non-empty link. Cached per loot window only
+-- once the full item info has loaded.
+function Util.GetItemData(link)
+    if not link or link == "" then return nil end
+    local id = Util.GetCachedId(link)
+    local entry = id and lootInfoCache[id]
+    if entry and entry.data then return entry.data end
+
+    local data = {}
+    local name, _, quality, itemLevel, _, _, _, _, _, _, sellPrice, classID, subClassID, bindType = Util.GetCachedItemInfo(link)
+    data.name, data.quality, data.itemLevel = name, quality, itemLevel
+    data.sellPrice, data.classID, data.subClassID, data.bindType = sellPrice, classID, subClassID, bindType
+    local _, itemType, itemSubType, _, _, instantClassID = Util.GetCachedItemInfoInstant(link)
+    data.type, data.subType, data.instantClassID = itemType, itemSubType, instantClassID
+
+    if name and id then
+        entry = lootInfoCache[id] or {}
+        entry.data = data
+        lootInfoCache[id] = entry
+    end
+    return data
 end

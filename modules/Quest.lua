@@ -25,7 +25,7 @@ local GetQuestLogLeaderBoard = (C_QuestLog and C_QuestLog.GetQuestLogLeaderBoard
 local C_Timer = C_Timer
 
 local questItemList = {}
-local questItemClassID = LE_ITEM_CLASS_QUESTITEM or Enum.ItemClass.Questitem
+local questItemClassID = LE_ITEM_CLASS_QUESTITEM or (Enum and Enum.ItemClass and Enum.ItemClass.Questitem) or 12
 
 function module:CanEnable()
     return self.db.profile.lootQuest
@@ -42,16 +42,16 @@ function module:OnEnable()
     questItemList = self:CreateQuestItemList()
 end
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
+function module.CanLoot(slot)
+    local link, icon, sTitle, nQuantity, isQuestItem = slot.link, slot.icon, slot.title, slot.quantity, slot.isQuestItem
     if AutoLooter.db.profile.lootQuest then
         -- Slot flags and objective names do not require cached item metadata.
         if isQuestItem or (sTitle and questItemList[sTitle]) then
             return true, reason, AutoLooter.FormatLoot(icon, link, nQuantity), nil
         end
-        local itemName, _, _, _, _, itemType, itemSubType, _, _, _, iPrice, itemClassID, itemSubClassID, bindType = Util.GetCachedItemInfo(link)
-        local instantClassID = select(6, Util.GetCachedItemInfoInstant(link))
-        if bindType == 4 or itemClassID == questItemClassID or instantClassID == questItemClassID
-            or (itemName and questItemList[itemName]) then
+        local item = Util.GetItemData(link) or {}
+        if item.bindType == 4 or item.classID == questItemClassID or item.instantClassID == questItemClassID
+            or (item.name and questItemList[item.name]) then
             return true, reason, AutoLooter.FormatLoot(icon, link, nQuantity), nil
         end
     end
@@ -86,6 +86,25 @@ function module:CreateQuestItemList()
         if itemName then itemList[Util.trim(itemName)] = true end
     end
 
+    -- Old Classic quest logs hide quests under collapsed zone headers.
+    -- Expand everything for the scan and restore the collapsed headers after.
+    local legacyLog = not (C_QuestLog and C_QuestLog.GetInfo and C_QuestLog.GetQuestObjectives)
+        and ExpandQuestHeader and CollapseQuestHeader and GetQuestLogTitle
+    local collapsed
+    if legacyLog then
+        collapsed = {}
+        for i = 1, GetNumQuestLogEntries() do
+            local title, _, _, isHeader, isCollapsed = GetQuestLogTitle(i)
+            if isHeader and isCollapsed then collapsed[title] = true end
+        end
+        if next(collapsed) then
+            module.scanning = true
+            ExpandQuestHeader(0)
+        else
+            collapsed = nil
+        end
+    end
+
     for questIndex = 1, GetNumQuestLogEntries() do
         if C_QuestLog and C_QuestLog.GetInfo and C_QuestLog.GetQuestObjectives then
             local info = C_QuestLog.GetInfo(questIndex)
@@ -101,6 +120,16 @@ function module:CreateQuestItemList()
         end
     end
 
+    if collapsed then
+        -- Collapse from the bottom so earlier indices stay valid.
+        for i = GetNumQuestLogEntries(), 1, -1 do
+            local title, _, _, isHeader = GetQuestLogTitle(i)
+            if isHeader and collapsed[title] then CollapseQuestHeader(i) end
+        end
+        -- Our own expand/collapse fires quest log events; ignore them briefly.
+        C_Timer.After(1, function() module.scanning = false end)
+    end
+
     return itemList
 end
 
@@ -109,6 +138,7 @@ end
 local rescanTimer
 
 local function ScheduleRescan()
+    if module.scanning then return end
     if rescanTimer then
         rescanTimer:Cancel()
     end

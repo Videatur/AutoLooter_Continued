@@ -24,14 +24,16 @@ local CloseLoot = CloseLoot
 local InCombatLockdown = InCombatLockdown
 local CreateFrame = CreateFrame
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
+function module.CanLoot(slot)
+    local link, icon, nQuantity = slot.link, slot.icon, slot.quantity
     if AutoLooter.db.profile.lootAll then
         -- Loot everything left
         return true, reason, AutoLooter.FormatLoot(icon, link, nQuantity), nil
     else
         -- Logs everything left
-        local _, itemType, itemSubType = Util.GetCachedItemInfoInstant(link)
-        local typeSubtype = (AutoLooter.db.profile.printoutType and Color.YELLOW .. "(" .. itemType .. "/" .. itemSubType .. ")|r") or ""
+        local item = Util.GetItemData(link) or {}
+        local itemType, itemSubType = item.type, item.subType
+        local typeSubtype = (AutoLooter.db.profile.printoutType and itemType and Color.YELLOW .. "(" .. itemType .. "/" .. tostring(itemSubType) .. ")|r") or ""
 
         return false, reasonLog, typeSubtype .. AutoLooter.FormatLoot(icon, link, nQuantity), true
     end
@@ -39,14 +41,19 @@ end
 
 -- CloseLoot is a protected call and is silently blocked (or spams
 -- ADDON_ACTION_BLOCKED) while in combat. Defer the close until combat ends.
+local closeFrame
 local function SafeCloseLoot()
     if InCombatLockdown() then
-        local f = CreateFrame("Frame")
-        f:RegisterEvent("PLAYER_REGEN_ENABLED")
-        f:SetScript("OnEvent", function(self)
-            self:UnregisterEvent("PLAYER_REGEN_ENABLED")
-            CloseLoot()
-        end)
+        -- One reusable frame; the loot window may be gone by the time combat
+        -- ends, so only close if loot is still open.
+        if not closeFrame then
+            closeFrame = CreateFrame("Frame")
+            closeFrame:SetScript("OnEvent", function(self)
+                self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+                if (GetNumLootItems() or 0) > 0 then CloseLoot() end
+            end)
+        end
+        closeFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
     else
         CloseLoot()
     end

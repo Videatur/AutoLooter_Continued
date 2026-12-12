@@ -19,6 +19,9 @@ local AutoLooter = LibStub("AceAddon-3.0"):GetAddon("AutoLooter")
 local module = AutoLooter:NewModule("Type", PRIVATE_TABLE.ToggleableModulePrototype, "AceEvent-3.0")
 module.priority = 1100
 
+-- Price is created before this module; it owns the shared minimum price.
+local Price = AutoLooter:GetModule("Price", true)
+
 local reason = Color.GREEN .. L["Type"]
 
 local GetItemClassInfo = (C_Item and C_Item.GetItemClassInfo) or GetItemClassInfo
@@ -61,11 +64,13 @@ local function LootType(iType, iSubType, iRarity)
     return false
 end
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
-    local _, itemType, itemSubType = Util.GetCachedItemInfoInstant(link)
+function module.CanLoot(slot)
+    local link, icon, nQuantity, nRarity = slot.link, slot.icon, slot.quantity, slot.rarity
+    local item = Util.GetItemData(link) or {}
+    local itemType, itemSubType = item.type, item.subType
 
-    if LootType(itemType, itemSubType, nRarity) then
-        local typeSubtype = (AutoLooter.db.profile.printoutType and Color.YELLOW .. "(" .. itemType .. "/" .. itemSubType .. ")|r") or ""
+    if LootType(itemType, itemSubType, nRarity) and Price and Price.MeetsPriceFloor(link, nQuantity) then
+        local typeSubtype = (AutoLooter.db.profile.printoutType and itemType and Color.YELLOW .. "(" .. itemType .. "/" .. tostring(itemSubType) .. ")|r") or ""
 
         return true, reason, typeSubtype .. AutoLooter.FormatLoot(icon, link, nQuantity), nil
     end
@@ -239,6 +244,7 @@ local function createOptions()
                     none = {
                         type = "execute",
                         name = L["Remove all"],
+                        arg = { clearSelection = true },
                         func = function() SetAll(AutoLooter.db.profile.typeTable[type], false) end,
                         order = 20,
                     },

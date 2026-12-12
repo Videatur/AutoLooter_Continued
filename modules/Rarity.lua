@@ -18,6 +18,9 @@ local AutoLooter = LibStub("AceAddon-3.0"):GetAddon("AutoLooter")
 local module = AutoLooter:NewModule("Rarity", PRIVATE_TABLE.ToggleableModulePrototype, "AceEvent-3.0")
 module.priority = 700
 
+-- Price is created before this module; it owns the shared minimum price.
+local Price = AutoLooter:GetModule("Price", true)
+
 local reason = Color.GREEN .. L["Rarity"]
 
 local MAX_RARITY = 6
@@ -61,8 +64,10 @@ function module:InitializeDb()
     self.db = AutoLooter.db:RegisterNamespace("RarityModule", defaults)
 end
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
-    if nRarity and qualityAvailable(nRarity) and module.db.profile.rarity[nRarity] then
+function module.CanLoot(slot)
+    local link, icon, nQuantity, nRarity = slot.link, slot.icon, slot.quantity, slot.rarity
+    if nRarity and qualityAvailable(nRarity) and module.db.profile.rarity[nRarity]
+        and Price and Price.MeetsPriceFloor(link, nQuantity) then
         return true, reason, AutoLooter.FormatLoot(icon, link, nQuantity), nil
     end
 end

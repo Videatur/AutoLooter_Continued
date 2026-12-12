@@ -44,7 +44,8 @@ function module:SetFishingMode(mode, enabled)
     fishing:UpdateState()
 end
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
+function module.CanLoot(slot)
+    local link, icon, sTitle, nQuantity, locked = slot.link, slot.icon, slot.title, slot.quantity, slot.locked
     if not IsFishingLoot() then return end
     if module.db.profile.enableModule then
         return false, reason, AutoLooter.FormatLoot(icon, link, nQuantity), true
@@ -69,6 +70,7 @@ function module:GetOptions()
                     type = "toggle",
                     order = 2,
                     name = L["Don't loot anything while Fishing"],
+                    arg = { helpKey = "Fishing none option help" },
                     desc = L["This can be useful to let addons like Fishing Buddy do its work"],
                     set = function(info, value) self:SetFishingMode("none", Util.GetBoolean(value)) end,
                     get = function(info) return self.db.profile.enableModule end,

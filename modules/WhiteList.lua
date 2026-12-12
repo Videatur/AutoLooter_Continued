@@ -28,7 +28,8 @@ function module:InitializeDb()
     self.db = AutoLooter.db
 end
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
+function module.CanLoot(slot)
+    local link, icon, sTitle, nQuantity = slot.link, slot.icon, slot.title, slot.quantity
     local id = Util.GetCachedId(link)
     if AutoLooter.db.profile.items[id] or AutoLooter.db.profile.items[sTitle] then
         return true, reason, AutoLooter.FormatLoot(icon, link, nQuantity), nil
@@ -51,6 +52,7 @@ function module:GetOptions()
                 add = {
                     type = "input",
                     name = L["Add item to white list"],
+                    arg = { addButton = true },
                     set = function(info, val)
                         ListHelper.AddItem(val, AutoLooter.db.profile.items)
                         self:UpdateState()
@@ -59,6 +61,16 @@ function module:GetOptions()
                     width = "full",
                     usage = L["[link/id/name] or [mouse over]"],
                     order = 1,
+                },
+                keybind = {
+                    type = "execute",
+                    name = L["Add hovered item to whitelist"],
+                    desc = L["Whitelist keybind help"],
+                    arg = { keybind = true },
+                    func = function()
+                        AutoLooter:GetModule("WhiteListKeybind"):StartListening()
+                    end,
+                    order = 2,
                 },
                 remove = {
                     type = "select",
@@ -78,7 +90,7 @@ function module:GetOptions()
                         self:UpdateState()
                     end,
                     get = function(info) end,
-                    order = 2,
+                    order = 3,
                 },
             },
         },

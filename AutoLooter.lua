@@ -31,7 +31,22 @@ local Color = PRIVATE_TABLE.Color
 
 AutoLooter.GetNumLootItems = GetNumLootItems
 AutoLooter.GetLootSlotType = GetLootSlotType
-AutoLooter.GetLootSlotInfo = GetLootSlotInfo
+-- Normalised to the Retail signature:
+--   icon, name, quantity, currencyID, rarity, locked, isQuestItem, questId, isActive
+-- Older Classic clients return 8 values (no currencyID); detect and shift.
+local rawGetLootSlotInfo = GetLootSlotInfo or (C_Loot and C_Loot.GetLootSlotInfo)
+local function normalizeSlot(n, icon, name, qty, a, b, c, d, e, f)
+    if n <= 8 then
+        -- icon, name, qty, rarity, locked, isQuest, questId, isActive
+        return icon, name, qty, nil, a, b, c, d, e
+    end
+    return icon, name, qty, a, b, c, d, e, f
+end
+function AutoLooter.GetLootSlotInfo(index)
+    if not rawGetLootSlotInfo then return end
+    local function pack(...) return normalizeSlot(select("#", ...), ...) end
+    return pack(rawGetLootSlotInfo(index))
+end
 AutoLooter.GetLootSlotLink = GetLootSlotLink
 AutoLooter.LootSlot = LootSlot
 AutoLooter.ConfirmLootSlot = ConfirmLootSlot
@@ -113,6 +128,9 @@ function AutoLooter:ReloadOptions(onInit)
         self:SetEnabledState(self.db.profile.enable)
     else
         LoadState()
+        -- A new profile may use a different "Fast loot" value; Enable() is a
+        -- no-op when already enabled, so refresh the loot events here.
+        if self:IsEnabled() then self:RegisterLootEvents() end
     end
 end
 
@@ -143,6 +161,10 @@ function AutoLooter:CreateProfile()
     self.options.args.profile = LibStub("AceDBOptions-3.0"):GetOptionsTable(self.db)
     self.options.args.profile.name = L["Profiles"]
     self.options.args.profile.order = -1
+    -- Hints for the native view (it cannot rely on option names).
+    local profileArgs = self.options.args.profile.args or {}
+    if profileArgs.reset then profileArgs.reset.arg = { profileReset = true } end
+    if profileArgs.new then profileArgs.new.arg = { createButton = true } end
 
     for _, module in AutoLooter:IterateModules() do
         if module.GetOptions then
@@ -184,17 +206,20 @@ function AutoLooter:OnInitialize()
     local defaults = {
         profile = {
             items = {},
+            whitelistKey = "",
             ignore = {},
             alert = {},
             enable = true,
             printout = true,
             printoutIgnored = false,
-            printType = false,
+            printoutType = false,
             lootAll = false,
             lootQuest = true,
             close = false,
             rarity = 2,
             price = 40000,
+            priceAppliesToAll = false,
+            pricePerStack = false,
             auctionatorIntegration = false,
             alertSound = "Sound/creature/Murloc/mMurlocAggroOld.ogg",
             typeTable = {},
@@ -204,7 +229,6 @@ function AutoLooter:OnInitialize()
             ignoreBop = false,
             printoutReason = true,
             lootEarly = not isDragonFlight,
-            printLoginCommands = false,
             printCommandsAtLogin = false,
         },
         global = {
@@ -230,7 +254,7 @@ function AutoLooter:OnInitialize()
     AutoLooter:CreateProfile()
 
     if self.db.profile.printCommandsAtLogin then
-        DEFAULT_CHAT_FRAME:AddMessage(Color.BLUE .. "AutoLooter" .. Color.WHITE .. " || v" .. MOD_VERSION .. " || " .. Color.YELLOW .. "/autolooter /al /atl|r")
+        DEFAULT_CHAT_FRAME:AddMessage(Color.BLUE .. "AutoLooter" .. Color.WHITE .. " || " .. tostring(MOD_VERSION):gsub("^v", "v") .. " || " .. Color.YELLOW .. "/autolooter /al /atl|r")
     end
 end
 
@@ -253,6 +277,7 @@ function AutoLooter:RegisterLootEvents()
         self:RegisterEvent("LOOT_OPENED")
         self:UnregisterEvent("LOOT_READY")
     end
+    self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 end
 
 -- ============================================================================
@@ -280,39 +305,28 @@ local function PrintReason(reason, contents)
 end
 
 local modulesCache = {}
-local resetMessage = {}
----@return fun(tbl: table<string, AutoLooterModule>):string, AutoLooterModule
-function AutoLooter:SortedModulesIterator(lootOnly)
+-- Enabled modules ordered by priority (then name, for a stable order).
+-- With lootOnly, only modules that can decide about a loot slot.
+---@return AutoLooterModule[]
+function AutoLooter:SortedModules(lootOnly)
     local cacheKey = lootOnly and "lootOnlyTrue" or "lootOnlyFalse"
-    if modulesCache[cacheKey] ~= nil then
-        modulesCache[cacheKey](resetMessage)
-        return modulesCache[cacheKey]
-    end
+    local cached = modulesCache[cacheKey]
+    if cached then return cached end
 
-    -- Snapshot module priorities once per cache build so the sort comparator
-    -- never resolves GetModule() (O(n log n) lookups) during every comparison.
-    local priorities = {}
-    for key in self:IterateModules() do
-        local module = self:GetModule(key)
-        priorities[key] = (module and module.priority) or 99999999
-    end
-
-    local function sort(o1, o2)
-        local p1 = priorities[o1] or 99999999
-        local p2 = priorities[o2] or 99999999
-        if p1 == p2 then return o1 < o2 end -- stable tie-break for determinism
-        return p1 < p2
-    end
-    local exclusion = function(key, module)
-        if module:IsEnabled() then
-            if lootOnly then return module.CanLoot end
-            return true
+    local list = {}
+    for name, module in self:IterateModules() do
+        if module:IsEnabled() and (not lootOnly or module.CanLoot) then
+            list[#list + 1] = { name = name, module = module, priority = module.priority or 99999999 }
         end
     end
-    local function iterator() return self:IterateModules() end
+    table.sort(list, function(a, b)
+        if a.priority == b.priority then return a.name < b.name end
+        return a.priority < b.priority
+    end)
+    for i, entry in ipairs(list) do list[i] = entry.module end
 
-    modulesCache[cacheKey] = Util.orderedPairs(iterator, sort, exclusion, resetMessage)
-    return modulesCache[cacheKey]
+    modulesCache[cacheKey] = list
+    return list
 end
 
 function AutoLooter:ResetModulesCache()
@@ -335,8 +349,29 @@ function AutoLooter:LOOT_READY(...)
     end
 end
 
-function AutoLooter:Loot(_, autoloot)
+-- Items whose data is not cached yet cannot be judged by price/bind rules.
+-- Util sets a flag when that happens; we re-run the pass (still-open slots
+-- only) once GET_ITEM_INFO_RECEIVED fires, at most a few times per window.
+local MAX_INFO_RETRIES = 3
+local infoRetries, retryScheduled = 0, false
+
+function AutoLooter:GET_ITEM_INFO_RECEIVED()
+    if retryScheduled or infoRetries >= MAX_INFO_RETRIES then return end
+    if not Util.HasMissingItemInfo() then return end
+    retryScheduled = true
+    C_Timer.After(0.1, function()
+        retryScheduled = false
+        if (self.GetNumLootItems() or 0) > 0 and Util.HasMissingItemInfo() then
+            infoRetries = infoRetries + 1
+            self:Loot(nil, false, true)
+        end
+    end)
+end
+
+function AutoLooter:Loot(_, autoloot, isRetry)
     if autoloot then return end
+    if not isRetry then infoRetries = 0 end
+    Util.ClearMissingItemInfo()
 
     events:Fire("OnLootReadyStart")
 
@@ -345,32 +380,24 @@ function AutoLooter:Loot(_, autoloot)
 
     local reasonMap = {}
     local printReason = self.db.profile.printout
-    local lootModules = self:SortedModulesIterator(true)
+    local lootModules = self:SortedModules(true)
 
     for nIndex = 1, self.GetNumLootItems() do
         local slotType = self.GetLootSlotType(nIndex) or 0
         if slotType > 0 then
             -- If the item is gone, there's nothing we can do.
             local icon, title, quantity, currencyID, rarity, locked, isQuestItem, questId, isActive = self.GetLootSlotInfo(nIndex)
-            quantity = quantity or 0
+            -- Money slots report quantity 0; items default to a stack of 1.
+            if slotType == 2 then quantity = 0 else quantity = quantity or 1 end
             local itemLink = self.GetLootSlotLink(nIndex)
 
-            -- The iterator is a shared closure; reset it before each slot so
-            -- the module list is re-walked for every item.
-            lootModules(resetMessage)
-            for _, module in lootModules do
-                local loot, reason, reasonContent, forceBreak = module.CanLoot(
-                    itemLink,
-                    icon,
-                    title,
-                    quantity,
-                    currencyID,
-                    rarity,
-                    locked,
-                    isQuestItem,
-                    questId,
-                    isActive
-                )
+            local slot = {
+                index = nIndex, slotType = slotType, link = itemLink, icon = icon, title = title,
+                quantity = quantity, currencyID = currencyID, rarity = rarity, locked = locked,
+                isQuestItem = isQuestItem, questId = questId, isActive = isActive,
+            }
+            for _, module in ipairs(lootModules) do
+                local loot, reason, reasonContent, forceBreak = module.CanLoot(slot)
 
                 if printReason and reason and reasonContent and reasonContent ~= "" then
                     -- Ignored items will still print the reason
@@ -394,7 +421,7 @@ function AutoLooter:Loot(_, autoloot)
         end
     end
 
-    for _, module in self:SortedModulesIterator() do
+    for _, module in ipairs(self:SortedModules()) do
         if module.Finish then module.Finish() end
     end
 

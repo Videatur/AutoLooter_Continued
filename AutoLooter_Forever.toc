@@ -1,0 +1,65 @@
+## Interface: 16001
+## Title: AutoLooter Continued
+## Version: v4.14
+## Author: Videatur
+## Notes: Auto Loot Money and Specific Items
+## Category: Loot
+## Category-deDE: Beute
+## Category-esES: Botín
+## Category-esMX: Botín
+## Category-frFR: Butin
+## Category-itIT: Bottino
+## Category-koKR: 전리품
+## Category-ptBR: Saque
+## Category-ruRU: Добыча
+## Category-zhCN: 战利品
+## Category-zhTW: 戰利品
+## OptionalDeps: Auctionator
+## SavedVariables: AutoLooterDB
+## IconTexture: Interface\Icons\Inv_misc_bag_01
+
+
+# Libs
+embeds.xml
+
+# Core
+Core\Core.lua
+
+#Localization
+Locales.lua
+
+# Init
+Core\Util.lua
+Core\Auction.lua
+AutoLooter.lua
+Widget\NativeOptions.lua
+Widget\NativeOptionsRender.lua
+Widget\NativeOptionsPages.lua
+Widget\NativeOptionsFrame.lua
+Widget\LegacyOptions.lua
+
+# Modules
+Modules\common\ListHelper.lua
+Modules\common\ToggleableModulePrototype.lua
+
+Modules\AlertList.lua
+Modules\All.lua
+Modules\AutoConfirmLoot.lua
+Modules\Base.lua
+Modules\BlackList.lua
+Modules\ChatLoot.lua
+Modules\Currency.lua
+Modules\DataBroker.lua
+Modules\Fishing.lua
+Modules\FishingIgnore.lua
+Modules\IgnoreBOP.lua
+Modules\Locked.lua
+Modules\Money.lua
+Modules\Price.lua
+Modules\Quest.lua
+Modules\Rarity.lua
+Modules\Token.lua
+Modules\Type.lua
+Modules\WhiteList.lua
+Modules\WhiteListKeybind.lua
+Modules\DragonflightOptions.lua

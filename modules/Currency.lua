@@ -14,7 +14,8 @@ module.priority = 300
 
 local reason = Color.GREEN .. L["Coin"]
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
+function module.CanLoot(slot)
+    local link, icon, nQuantity, currencyID = slot.link, slot.icon, slot.quantity, slot.currencyID
     if currencyID ~= nil then
         return true, reason, AutoLooter.FormatLoot(icon, link, nQuantity), nil
     end

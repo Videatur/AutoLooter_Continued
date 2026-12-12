@@ -14,7 +14,8 @@ module.priority = 100
 
 local reason = Color.RED .. L["Locked"]
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
+function module.CanLoot(slot)
+    local link, icon, nQuantity, locked = slot.link, slot.icon, slot.quantity, slot.locked
     if locked then
         return false, reason, AutoLooter.FormatLoot(icon, link, nQuantity), true
     end

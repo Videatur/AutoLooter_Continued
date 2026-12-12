@@ -1,6 +1,7 @@
 --[[
     AutoLooter Token Module
     Loots items with no vendor price (tokens, quest starters, etc.).
+    Items whose data has not loaded yet are unknown, not price-less, and are skipped.
 ]]
 
 local ADDON_NAME, PRIVATE_TABLE = ...
@@ -15,10 +16,13 @@ module.priority = 900
 
 local reason = Color.GREEN .. L["Token"]
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
-    local _, _, _, _, _, _, _, _, _, _, iPrice = Util.GetCachedItemInfo(link)
+function module.CanLoot(slot)
+    local link, icon, nQuantity = slot.link, slot.icon, slot.quantity
+    local item = Util.GetItemData(link) or {}
+    local itemName, iPrice = item.name, item.sellPrice
 
-    if not iPrice then
+    -- Without a name the item data has not loaded yet; that is not a token.
+    if itemName and (iPrice == nil or iPrice == 0) then
         return true, reason, AutoLooter.FormatLoot(icon, link, nQuantity), nil
     end
 end

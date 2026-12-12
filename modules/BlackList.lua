@@ -28,7 +28,8 @@ function module:InitializeDb()
     self.db = AutoLooter.db
 end
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
+function module.CanLoot(slot)
+    local link, icon, sTitle, nQuantity = slot.link, slot.icon, slot.title, slot.quantity
     local id = Util.GetCachedId(link)
     if AutoLooter.db.profile.ignore[id] or AutoLooter.db.profile.ignore[sTitle] then
         return false, reason, "(List)" .. AutoLooter.FormatLoot(icon, link, nQuantity), true
@@ -51,6 +52,7 @@ function module:GetOptions()
                 add = {
                     type = "input",
                     name = L["Add item to ignore list"],
+                    arg = { addButton = true },
                     width = "full",
                     set = function(info, val)
                         ListHelper.AddItem(val, AutoLooter.db.profile.ignore)

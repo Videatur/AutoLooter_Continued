@@ -23,7 +23,7 @@ local AutoLooter = LibStub("AceAddon-3.0"):GetAddon("AutoLooter")
 local module = AutoLooter:NewModule("ChatLoot", PRIVATE_TABLE.ToggleableModulePrototype, "AceEvent-3.0")
 module.priority = 10
 
-local currentPlayerName
+local currentPlayerName, playerGUID
 
 -- Compatibility helpers for MoP Classic
 local hasItemAPI = Item and Item.CreateFromItemID
@@ -57,11 +57,16 @@ function module:InitializeDb()
     local defaults = { profile = { printItemsYouReceive = false, printItemsOthersReceive = false, delay = 600 } }
     module.db = AutoLooter.db:RegisterNamespace("ChatLootModule", defaults)
 
-    local player = UnitFullName("player")
-    local realm = GetRealmName()
-    currentPlayerName = player .. "-" .. realm
-    module:RegisterEvent("CHAT_MSG_LOOT", "LOOT_EVENT")
-    module:RegisterEvent("CHAT_MSG_CURRENCY", "LOOT_EVENT")
+    local player = UnitName("player")
+    local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName() or ""):gsub("%s", "")
+    currentPlayerName = realm ~= "" and (player .. "-" .. realm) or player
+    playerGUID = UnitGUID("player")
+end
+
+-- AceEvent drops every registration on Disable, so register on each Enable.
+function module:OnEnable()
+    self:RegisterEvent("CHAT_MSG_LOOT", "LOOT_EVENT")
+    self:RegisterEvent("CHAT_MSG_CURRENCY", "LOOT_EVENT")
 end
 
 -- ============================================================================
@@ -115,7 +120,12 @@ local function InitTimer()
     lastTimer = now
 end
 
-local function AddItem(playerBucket, icon, link, amount)
+local function AddItem(playerBucket, icon, link, amount, name)
+    -- The bucket table is replaced after every print; re-attach late item loads.
+    if name and lootPrintBucket[name] ~= playerBucket then
+        playerBucket = lootPrintBucket[name] or { items = {}, color = playerBucket.color }
+        lootPrintBucket[name] = playerBucket
+    end
     InitTimer()
     local existing = playerBucket.items[link]
     if existing then
@@ -131,8 +141,11 @@ end
 
 -- Events: CHAT_MSG_LOOT, CHAT_MSG_CURRENCY, CHAT_MSG_MONEY
 function module:LOOT_EVENT(event, text, playerName, _, _, _, _, _, _, _, _, _, guid)
-    if Util.IsSecretValue(playerName) then return end
-    if playerName == nil or playerName == "" then
+    if Util.IsSecretValue(playerName) or Util.IsSecretValue(text) or Util.IsSecretValue(guid) then return end
+    if type(text) ~= "string" then return end
+    if playerName == nil or playerName == "" or (guid and guid ~= "" and guid == playerGUID) then
+        playerName = currentPlayerName
+    elseif currentPlayerName and Ambiguate and Ambiguate(playerName, "none") == Ambiguate(currentPlayerName, "none") then
         playerName = currentPlayerName
     end
     if playerName == currentPlayerName and not module.db.profile.printItemsYouReceive then
@@ -174,7 +187,7 @@ function module:LOOT_EVENT(event, text, playerName, _, _, _, _, _, _, _, _, _, g
                     local item = Item:CreateFromItemID(itemID)
                     item:ContinueOnItemLoad(function()
                         local icon = item.GetItemIcon and item:GetItemIcon()
-                        AddItem(playerBucket, icon, link, amount)
+                        AddItem(playerBucket, icon, link, amount, playerName)
                     end)
                 else
                     AddItem(playerBucket, nil, link, amount)

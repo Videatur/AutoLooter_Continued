@@ -24,7 +24,8 @@ function module:InitializeDb()
     self.db = AutoLooter.db:RegisterNamespace("FishingModule", defaults)
 end
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
+function module.CanLoot(slot)
+    local link, icon, nQuantity = slot.link, slot.icon, slot.quantity
     if module.db.profile.enableFishingLoot and IsFishingLoot() then
         return true, reason, AutoLooter.FormatLoot(icon, link, nQuantity), nil
     end
@@ -40,6 +41,7 @@ function module:GetOptions()
                     type = "toggle",
                     order = 1,
                     width = "double",
+                    arg = { helpKey = "Fishing all option help" },
                     name = L["Loot everything while Fishing"],
                     set = function(info, value)
                         AutoLooter:GetModule("FishingIgnore"):SetFishingMode("all", Util.GetBoolean(value))

@@ -82,7 +82,8 @@ function module:InitializeDb()
     self.db = AutoLooter.db
 end
 
-function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, locked, isQuestItem, questId, isActive)
+function module.CanLoot(slot)
+    local link, sTitle = slot.link, slot.title
     local id = Util.GetCachedId(link)
     local db = AutoLooter.db.profile
     if db.alert[id] or db.alert[sTitle] then
@@ -90,7 +91,7 @@ function module.CanLoot(link, icon, sTitle, nQuantity, currencyID, nRarity, lock
             module:PlayAlertSound(db.alertSound)
         end
 
-        RaidNotice_AddMessage(RaidWarningFrame, link, ChatTypeInfo["RAID_WARNING"])
+        RaidNotice_AddMessage(RaidWarningFrame, link or sTitle or "", ChatTypeInfo["RAID_WARNING"])
     end
 end
 
@@ -110,6 +111,7 @@ function module:GetOptions()
                 add = {
                     type = "input",
                     name = L["Add item to alert list"],
+                    arg = { addButton = true },
                     width = "full",
                     set = function(info, val)
                         ListHelper.AddItem(val, AutoLooter.db.profile.alert)
